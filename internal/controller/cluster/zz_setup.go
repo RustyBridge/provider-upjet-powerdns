@@ -9,16 +9,18 @@ import (
 
 	"github.com/crossplane/upjet/v2/pkg/controller"
 
-	resource "github.com/crossplane/upjet-provider-template/internal/controller/cluster/null/resource"
-	providerconfig "github.com/crossplane/upjet-provider-template/internal/controller/cluster/providerconfig"
+	providerconfig "github.com/RustyBridge/provider-upjet-powerdns/internal/controller/cluster/providerconfig"
+	record "github.com/RustyBridge/provider-upjet-powerdns/internal/controller/cluster/record/record"
+	zone "github.com/RustyBridge/provider-upjet-powerdns/internal/controller/cluster/zone/zone"
 )
 
 // Setup creates all controllers with the supplied logger and adds them to
 // the supplied manager.
 func Setup(mgr ctrl.Manager, o controller.Options) error {
 	for _, setup := range []func(ctrl.Manager, controller.Options) error{
-		resource.Setup,
 		providerconfig.Setup,
+		record.Setup,
+		zone.Setup,
 	} {
 		if err := setup(mgr, o); err != nil {
 			return err
@@ -31,8 +33,9 @@ func Setup(mgr ctrl.Manager, o controller.Options) error {
 // the supplied manager gated.
 func SetupGated(mgr ctrl.Manager, o controller.Options) error {
 	for _, setup := range []func(ctrl.Manager, controller.Options) error{
-		resource.SetupGated,
 		providerconfig.SetupGated,
+		record.SetupGated,
+		zone.SetupGated,
 	} {
 		if err := setup(mgr, o); err != nil {
 			return err
@@ -44,8 +47,9 @@ func SetupGated(mgr ctrl.Manager, o controller.Options) error {
 // SetupWebhookWithManager registers conversion webhooks for all resource kinds in the group.
 func SetupWebhookWithManager(mgr ctrl.Manager) error {
 	for _, setup := range []func(ctrl.Manager) error{
-		resource.SetupWebhookWithManager,
 		providerconfig.SetupWebhookWithManager,
+		record.SetupWebhookWithManager,
+		zone.SetupWebhookWithManager,
 	} {
 		if err := setup(mgr); err != nil {
 			return err

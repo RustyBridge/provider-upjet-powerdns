@@ -8,7 +8,9 @@ import (
 // provider.
 var ExternalNameConfigs = map[string]config.ExternalName{
 	// Import requires using a randomly generated ID from provider: nl-2e21sda
-	"null_resource": idWithStub(),
+	"powerdns_zone":   config.IdentifierFromProvider,
+	"powerdns_record": config.IdentifierFromProvider,
+
 }
 
 func idWithStub() config.ExternalName {

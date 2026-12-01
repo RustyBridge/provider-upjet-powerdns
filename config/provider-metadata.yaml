@@ -1,40 +1,845 @@
-name: hashicorp/null
+name: mmianl/powerdns
 resources:
-    null_resource:
+    powerdns_network:
         subCategory: ""
-        description: The null_resource resource implements the standard resource lifecycle but takes no further action. On Terraform 1.4 and later, use the terraform_data resource type https://developer.hashicorp.com/terraform/language/resources/terraform-data instead. Terraform 1.9 and later support the moved configuration block from null_resource to terraform_data. The triggers argument allows specifying an arbitrary set of values that, when changed, will cause the resource to be replaced.
-        name: null_resource
-        title: null_resource Resource - terraform-provider-null
+        description: Manages PowerDNS authoritative network-to-view mappings.
+        name: powerdns_network
+        title: powerdns_network
         examples:
-            - name: cluster
+            - name: internal_clients
               manifest: |-
                 {
-                  "connection": [
-                    {
-                      "host": "${element(aws_instance.cluster[*].public_ip, 0)}"
-                    }
-                  ],
-                  "provisioner": {
-                    "remote-exec": [
-                      {
-                        "inline": [
-                          "bootstrap-cluster.sh ${join(\" \",\n      aws_instance.cluster[*].private_ip)}"
-                        ]
-                      }
-                    ]
-                  },
-                  "triggers": {
-                    "cluster_instance_ids": "${join(\",\", aws_instance.cluster[*].id)}"
-                  }
+                  "network": "192.0.2.0/24",
+                  "view": "${powerdns_view_zone_association.internal.view}"
                 }
+              references:
+                view: powerdns_view_zone_association.internal.view
               dependencies:
-                aws_instance.cluster: |-
+                powerdns_view_zone_association.internal: |-
                     {
-                      "ami": "ami-0dcc1e21636832c5d",
-                      "count": 3,
-                      "instance_type": "m5.large"
+                      "view": "internal",
+                      "zone": "${powerdns_zone.internal.name}"
+                    }
+                powerdns_zone.internal: |-
+                    {
+                      "kind": "Native",
+                      "name": "internal.example.com."
                     }
         argumentDocs:
-            id: (String) This is set to a random value at create time.
-            triggers: (Map of String) A map of arbitrary strings that, when changed, will force the null resource to be replaced, re-running any associated provisioners.
+            network: '- (Required, Forces new resource) Client source network in CIDR notation, for example 192.0.2.0/24 or 2001:db8::/32.'
+            view: '- (Required) Name of the PowerDNS view assigned to the network.'
+        importStatements: []
+    powerdns_ptr_record:
+        subCategory: ""
+        description: Provides a PowerDNS PTR record resource for managing reverse DNS records. This resource is specifically designed for handling PTR records in reverse DNS zones for both IPv4 and IPv6 addresses.
+        name: powerdns_ptr_record
+        title: powerdns_ptr_record
+        examples:
+            - name: example_ipv4
+              manifest: |-
+                {
+                  "hostname": "host01.example.com.",
+                  "ip_address": "172.16.0.10",
+                  "reverse_zone": "${powerdns_reverse_zone.zone_172_16_0_0_24.name}",
+                  "ttl": 30
+                }
+              references:
+                reverse_zone: powerdns_reverse_zone.zone_172_16_0_0_24.name
+              dependencies:
+                powerdns_reverse_zone.zone_172_16_0_0_24: |-
+                    {
+                      "cidr": "172.16.0.0/24",
+                      "kind": "Master",
+                      "nameservers": [
+                        "ns01.example.com.",
+                        "ns02.example.com."
+                      ]
+                    }
+            - name: example_ipv4_existing
+              manifest: |-
+                {
+                  "hostname": "host02.example.com.",
+                  "ip_address": "172.16.0.20",
+                  "reverse_zone": "${data.powerdns_reverse_zone.existing_zone.name}",
+                  "ttl": 30
+                }
+              references:
+                reverse_zone: data.powerdns_reverse_zone.existing_zone.name
+            - name: example_ipv6
+              manifest: |-
+                {
+                  "hostname": "host01.example.com.",
+                  "ip_address": "2001:db8::1",
+                  "reverse_zone": "${powerdns_reverse_zone.zone_2001_db8.name}",
+                  "ttl": 30
+                }
+              references:
+                reverse_zone: powerdns_reverse_zone.zone_2001_db8.name
+              dependencies:
+                powerdns_reverse_zone.zone_2001_db8: |-
+                    {
+                      "cidr": "2001:db8::/32",
+                      "kind": "Master",
+                      "nameservers": [
+                        "ns01.example.com.",
+                        "ns02.example.com."
+                      ]
+                    }
+        argumentDocs:
+            X.Y.Z...ip6.arpa.: where X, Y, Z, etc. are the nibbles (4 bits) of the IP address in reverse order.
+            X.Y.Z.W.in-addr.arpa.: where X, Y, Z, and W are the octets of the IP address in reverse order.
+            hostname: '- (Required) The hostname to which the IP address should point. Must be a fully qualified domain name (FQDN) ending with a trailing dot (e.g., "host01.example.com.").'
+            ip_address: '- (Required) The IP address for which to create the PTR record. Can be either an IPv4 or IPv6 address.'
+            reverse_zone: '- (Required) The name of the reverse zone where the PTR record will be created. Must be a fully qualified domain name (FQDN) ending with a trailing dot (e.g., "16.172.in-addr.arpa."). This can be the output of a powerdns_reverse_zone resource or a powerdns_reverse_zone data source.'
+            ttl: '- (Required) The TTL (Time To Live) of the record in seconds.'
+        importStatements: []
+    powerdns_record:
+        subCategory: ""
+        description: Manages PowerDNS DNS records within Terraform. This resource supports all standard DNS record types including A, AAAA, CNAME, MX, TXT, SRV, and more, with full control over TTL values and record data.
+        name: powerdns_record
+        title: powerdns_record
+        examples:
+            - name: example_soa
+              manifest: |-
+                {
+                  "name": "${powerdns_zone.example.name}",
+                  "records": [
+                    "ns1.example.com. hostmaster.example.com. 2020122101 10800 3600 360000 300"
+                  ],
+                  "ttl": 3600,
+                  "type": "SOA",
+                  "zone": "${powerdns_zone.example.name}"
+                }
+              references:
+                name: powerdns_zone.example.name
+                zone: powerdns_zone.example.name
+            - name: foobar
+              manifest: |-
+                {
+                  "comments": [
+                    "managed-by=terraform",
+                    "owner=dns-team"
+                  ],
+                  "disabled": false,
+                  "name": "www.example.com.",
+                  "records": [
+                    "192.168.0.11"
+                  ],
+                  "ttl": 300,
+                  "type": "A",
+                  "zone": "example.com."
+                }
+            - name: ipv6_example
+              manifest: |-
+                {
+                  "name": "ipv6.example.com.",
+                  "records": [
+                    "2001:db8::1",
+                    "2001:db8::2"
+                  ],
+                  "ttl": 300,
+                  "type": "AAAA",
+                  "zone": "example.com."
+                }
+            - name: foobar
+              manifest: |-
+                {
+                  "name": "10.0.0.10.in-addr.arpa.",
+                  "records": [
+                    "www.example.com."
+                  ],
+                  "ttl": 300,
+                  "type": "PTR",
+                  "zone": "0.10.in-addr.arpa."
+                }
+            - name: foobar
+              manifest: |-
+                {
+                  "name": "example.com.",
+                  "records": [
+                    "10 mail1.example.com"
+                  ],
+                  "ttl": 300,
+                  "type": "MX",
+                  "zone": "example.com."
+                }
+            - name: cname_example
+              manifest: |-
+                {
+                  "name": "alias.example.com.",
+                  "records": [
+                    "target.example.com."
+                  ],
+                  "ttl": 300,
+                  "type": "CNAME",
+                  "zone": "example.com."
+                }
+            - name: sip_srv
+              manifest: |-
+                {
+                  "name": "_sip._tcp.example.com.",
+                  "records": [
+                    "10 60 5060 sip1.example.com.",
+                    "20 60 5060 sip2.example.com."
+                  ],
+                  "ttl": 300,
+                  "type": "SRV",
+                  "zone": "example.com."
+                }
+            - name: spf_txt
+              manifest: |-
+                {
+                  "name": "example.com.",
+                  "records": [
+                    "\"v=spf1 mx -all\""
+                  ],
+                  "ttl": 300,
+                  "type": "TXT",
+                  "zone": "example.com."
+                }
+            - name: dkim_txt
+              manifest: |-
+                {
+                  "name": "default._domainkey.example.com.",
+                  "records": [
+                    "\"v=DKIM1; k=rsa; p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC...\""
+                  ],
+                  "ttl": 300,
+                  "type": "TXT",
+                  "zone": "example.com."
+                }
+            - name: ns_delegation
+              manifest: |-
+                {
+                  "name": "subdomain.example.com.",
+                  "records": [
+                    "ns1.example.com.",
+                    "ns2.example.com."
+                  ],
+                  "ttl": 300,
+                  "type": "NS",
+                  "zone": "example.com."
+                }
+            - name: sshfp_example
+              manifest: |-
+                {
+                  "name": "ssh.example.com.",
+                  "records": [
+                    "1 1 123456789abcdef67890123456789abcdef67890"
+                  ],
+                  "ttl": 300,
+                  "type": "SSHFP",
+                  "zone": "example.com."
+                }
+            - name: hinfo_example
+              manifest: |-
+                {
+                  "name": "server.example.com.",
+                  "records": [
+                    "\"PC-Intel-2.4ghz\" \"Linux\""
+                  ],
+                  "ttl": 300,
+                  "type": "HINFO",
+                  "zone": "example.com."
+                }
+            - name: loc_example
+              manifest: |-
+                {
+                  "name": "building.example.com.",
+                  "records": [
+                    "51 56 0.123 N 5 54 0.000 E 4.00m 1.00m 10000.00m 10.00m"
+                  ],
+                  "ttl": 300,
+                  "type": "LOC",
+                  "zone": "example.com."
+                }
+            - name: alias_example
+              manifest: |-
+                {
+                  "name": "example.com.",
+                  "records": [
+                    "target.example.com."
+                  ],
+                  "ttl": 300,
+                  "type": "ALIAS",
+                  "zone": "example.com."
+                }
+            - name: load_balanced
+              manifest: |-
+                {
+                  "name": "www.example.com.",
+                  "records": [
+                    "192.168.0.11",
+                    "192.168.0.12",
+                    "192.168.0.13"
+                  ],
+                  "ttl": 300,
+                  "type": "A",
+                  "zone": "example.com."
+                }
+            - name: multi_txt
+              manifest: |-
+                {
+                  "name": "example.com.",
+                  "records": [
+                    "\"v=spf1 mx -all\"",
+                    "\"v=DKIM1; k=rsa; s=email; p=Msdsdfsdfsdfsdfsdfsdfsdfsdfsdfsfdfsdfsdfsdfds\""
+                  ],
+                  "ttl": 300,
+                  "type": "TXT",
+                  "zone": "example.com."
+                }
+            - name: multi_mx
+              manifest: |-
+                {
+                  "name": "example.com.",
+                  "records": [
+                    "10 mail1.example.com",
+                    "20 mail2.example.com",
+                    "30 mail3.example.com"
+                  ],
+                  "ttl": 300,
+                  "type": "MX",
+                  "zone": "example.com."
+                }
+            - name: foobar
+              manifest: |-
+                {
+                  "name": "www.example.com.",
+                  "records": [
+                    "192.168.0.11"
+                  ],
+                  "set_ptr": true,
+                  "ttl": 300,
+                  "type": "A",
+                  "zone": "example.com."
+                }
+            - name: foobar
+              manifest: |-
+                {
+                  "comments": [
+                    "managed-by=terraform",
+                    "owner=dns-team"
+                  ],
+                  "name": "www.example.com.",
+                  "records": [
+                    "192.168.0.11"
+                  ],
+                  "ttl": 300,
+                  "type": "A",
+                  "zone": "example.com."
+                }
+        argumentDocs:
+            .: ) to indicate they are fully qualified domain names
+            comments: '- (Optional) Ordered list of RRset comments stored in PowerDNS.'
+            disabled: '- (Optional) Whether all records in this RRset are disabled in PowerDNS. Defaults to false.'
+            id: '- The id of the resource is a composite of the record name and record type, joined by a separator - :::.'
+            name: '- (Required) The name of the record. Must be a fully qualified domain name (FQDN) ending with a trailing dot (e.g., "www.example.com.").'
+            powerdns_ptr_record: resource)
+            records: '- (Required) A string list of records.'
+            set_ptr: (Optional) [Deprecated in PowerDNS 4.3.0] A boolean (true/false), determining whether API server should automatically create PTR record in the matching reverse zone. Existing PTR records are replaced. If no matching reverse zone, an error is thrown.
+            ttl: '- (Required) The TTL of the record.'
+            type: '- (Required) The record type.'
+            zone: '- (Required) The name of zone to contain this record. Must be a fully qualified domain name (FQDN) ending with a trailing dot (e.g., "example.com.").'
+        importStatements: []
+    powerdns_record_soa:
+        subCategory: ""
+        description: Manages a PowerDNS SOA (Start of Authority) record with individual fields for each SOA component.
+        name: powerdns_record_soa
+        title: powerdns_record_soa
+        examples:
+            - name: example
+              manifest: |-
+                {
+                  "disabled": false,
+                  "expire": 604800,
+                  "minimum": 3600,
+                  "mname": "ns1.example.com.",
+                  "name": "${powerdns_zone.example.name}",
+                  "refresh": 10800,
+                  "retry": 3600,
+                  "rname": "hostmaster.example.com.",
+                  "ttl": 3600,
+                  "zone": "${powerdns_zone.example.name}"
+                }
+              references:
+                name: powerdns_zone.example.name
+                zone: powerdns_zone.example.name
+              dependencies:
+                powerdns_zone.example: |-
+                    {
+                      "kind": "Native",
+                      "name": "example.com.",
+                      "soa_edit_api": "DEFAULT"
+                    }
+            - name: example
+              manifest: |-
+                {
+                  "disabled": false,
+                  "expire": 604800,
+                  "lifecycle": [
+                    {
+                      "ignore_changes": [
+                        "${serial}"
+                      ]
+                    }
+                  ],
+                  "minimum": 3600,
+                  "mname": "ns1.example.com.",
+                  "name": "${powerdns_zone.example.name}",
+                  "refresh": 10800,
+                  "retry": 3600,
+                  "rname": "hostmaster.example.com.",
+                  "serial": 0,
+                  "ttl": 3600,
+                  "zone": "${powerdns_zone.example.name}"
+                }
+              references:
+                lifecycle.ignore_changes: serial
+                name: powerdns_zone.example.name
+                zone: powerdns_zone.example.name
+        argumentDocs:
+            disabled: '- (Optional) Whether the SOA record is disabled in PowerDNS. Defaults to false.'
+            expire: '- (Required) The upper limit (in seconds) before the zone is considered no longer authoritative.'
+            id: '- The id of the resource, in the format name:::SOA.'
+            minimum: '- (Required) The negative caching TTL in seconds.'
+            mname: '- (Required) The primary nameserver for the zone (MNAME field). Must be a fully qualified domain name (FQDN) ending with a trailing dot (e.g., "ns1.example.com.").'
+            name: '- (Required, ForceNew) The name of the SOA record (usually the same as the zone name). Must be a fully qualified domain name (FQDN) ending with a trailing dot.'
+            refresh: '- (Required) The time interval (in seconds) before the zone should be refreshed by secondary nameservers.'
+            retry: '- (Required) The time interval (in seconds) before a failed refresh should be retried.'
+            rname: '- (Required) The email address of the person responsible for the zone, in DNS format with a dot instead of @ (RNAME field). Must be a fully qualified domain name (FQDN) ending with a trailing dot. For example, hostmaster.example.com. represents hostmaster@example.com.'
+            serial: '- (Optional) The SOA serial number. If omitted or set to 0, PowerDNS manages it automatically via the zone''s soa_edit_api setting. This field is always read back from the server.'
+            ttl: '- (Required) The TTL of the SOA record in seconds.'
+            zone: '- (Required, ForceNew) The name of the zone containing this SOA record. Must be a fully qualified domain name (FQDN) ending with a trailing dot (e.g., "example.com.").'
+        importStatements: []
+    powerdns_recursor_config:
+        subCategory: ""
+        description: Provides a PowerDNS recursor config resource for managing PowerDNS recursor configuration settings via the recursor API.
+        name: powerdns_recursor_config
+        title: powerdns_recursor_config
+        examples:
+            - name: allow_from
+              manifest: |-
+                {
+                  "name": "allow-from",
+                  "value": [
+                    "192.168.0.0/16",
+                    "10.0.0.0/8"
+                  ]
+                }
+            - name: allow_notify_from
+              manifest: |-
+                {
+                  "name": "allow-notify-from",
+                  "value": [
+                    "192.168.0.0/16",
+                    "10.0.0.0/8"
+                  ]
+                }
+        argumentDocs:
+            name: '- (Required) The name of the recursor configuration setting.'
+            recursor_server_url: to be configured in the provider.
+            value: '- (Required) The value of the recursor configuration setting.'
+        importStatements: []
+    powerdns_recursor_forward_zone:
+        subCategory: ""
+        description: Provides a PowerDNS recursor forward zone resource for managing DNS forwarding configuration via the recursor API.
+        name: powerdns_recursor_forward_zone
+        title: powerdns_recursor_forward_zone
+        examples:
+            - name: example
+              manifest: |-
+                {
+                  "servers": [
+                    "192.0.2.1",
+                    "192.0.2.2"
+                  ],
+                  "zone": "example.com."
+                }
+            - name: internal
+              manifest: |-
+                {
+                  "servers": [
+                    "10.0.0.53"
+                  ],
+                  "zone": "internal.company.com."
+                }
+        argumentDocs:
+            forward-zones: recursor setting.
+            kind: '- The zone kind reported by the Recursor API. Always Forwarded for zones managed by this resource.'
+            recursor_server_url: to be configured in the provider.
+            servers: '- (Required) A list of DNS server IP addresses to forward queries to for this zone.'
+            zone: '- (Required) The DNS zone name to forward queries for. Must be a fully qualified domain name (FQDN) ending with a trailing dot (e.g., "example.com.").'
+        importStatements: []
+    powerdns_reverse_zone:
+        subCategory: ""
+        description: Provides a PowerDNS reverse zone resource for managing in-addr.arpa and ip6.arpa zones. This resource is specifically designed for handling reverse DNS zones for both IPv4 and IPv6 networks.
+        name: powerdns_reverse_zone
+        title: powerdns_reverse_zone
+        examples:
+            - name: zone_172_16_0_0_24
+              manifest: |-
+                {
+                  "cidr": "172.16.0.0/24",
+                  "kind": "Master",
+                  "nameservers": [
+                    "ns01.example.com.",
+                    "ns02.example.com."
+                  ]
+                }
+            - name: zone_2001_db8
+              manifest: |-
+                {
+                  "cidr": "2001:db8::/32",
+                  "kind": "Master",
+                  "nameservers": [
+                    "ns01.example.com.",
+                    "ns02.example.com."
+                  ]
+                }
+        argumentDocs:
+            cidr: '- (Required) The CIDR block for the reverse zone (e.g., ''172.16.0.0/16'' or ''2001:db8::/32''). For IPv4, must have a prefix length of 8, 16, or 24. For IPv6, must have a prefix length that is a multiple of 4 between 4 and 124.'
+            kind: '- (Required) The kind of zone. Must be either "Master" or "Slave".'
+            name: '- Computed zone name (e.g., ''16.172.in-addr.arpa.'' for IPv4 or ''8.b.d.0.1.0.0.2.ip6.arpa.'' for IPv6).'
+            nameservers: '- (Required) List of nameservers for this zone. Each nameserver must be a fully qualified domain name (FQDN) ending with a trailing dot (e.g., "ns01.example.com.").'
+        importStatements: []
+    powerdns_tsigkey:
+        subCategory: ""
+        description: Manages TSIG keys on a PowerDNS authoritative server. TSIG keys authenticate NOTIFY, AXFR and DNS UPDATE messages between servers.
+        name: powerdns_tsigkey
+        title: powerdns_tsigkey
+        examples:
+            - name: transfer
+              manifest: |-
+                {
+                  "algorithm": "hmac-sha256",
+                  "name": "transfer-key"
+                }
+            - name: transfer
+              manifest: |-
+                {
+                  "algorithm": "hmac-sha256",
+                  "key": "${var.tsig_secret}",
+                  "name": "transfer-key"
+                }
+              references:
+                key: var.tsig_secret
+            - name: transfer
+              manifest: |-
+                {
+                  "algorithm": "hmac-sha256",
+                  "key_wo": "${var.tsig_secret}",
+                  "key_wo_version": 1,
+                  "name": "transfer-key"
+                }
+              references:
+                key_wo: var.tsig_secret
+        argumentDocs:
+            algorithm: '- (Required) The TSIG algorithm. One of hmac-md5, hmac-sha1, hmac-sha224, hmac-sha256, hmac-sha384 or hmac-sha512. Changing this forces a new key to be created, because PowerDNS would otherwise keep the previous algorithm alongside the new one under the same name.'
+            id: '- The ID of the key, which is the key name followed by a trailing dot (e.g. transfer-key.).'
+            key: '- (Optional) The base64 encoded secret. When omitted, PowerDNS generates the key material and it is saved to state. Conflicts with key_wo.'
+            key_wo: '- (Optional, Write-only) The base64 encoded secret. It is never saved to the plan or state. Needs Terraform 1.11 or later, and requires key_wo_version. Conflicts with key.'
+            key_wo_version: '- (Optional) A number, 1 or more. Change it to send the current key_wo value to PowerDNS again, for example to rotate the secret. Requires key_wo.'
+            name: '- (Required) The name of the TSIG key. Changing the name forces a new key. A trailing dot is optional; PowerDNS reports the name without it.'
+        importStatements: []
+    powerdns_view_zone_association:
+        subCategory: ""
+        description: Manages one PowerDNS authoritative view-to-zone association.
+        name: powerdns_view_zone_association
+        title: powerdns_view_zone_association
+        examples:
+            - name: private
+              manifest: |-
+                {
+                  "view": "internal",
+                  "zone": "${powerdns_zone.private.name}"
+                }
+              references:
+                zone: powerdns_zone.private.name
+              dependencies:
+                powerdns_zone.private: |-
+                    {
+                      "kind": "Native",
+                      "name": "private.example."
+                    }
+        argumentDocs:
+            view: '- (Required, Forces new resource) Name of the PowerDNS view.'
+            zone: '- (Required, Forces new resource) Name of the zone to associate with the view. This may be a normal FQDN zone such as example.com. or a variant zone such as example.com..internal.'
+        importStatements: []
+    powerdns_zone:
+        subCategory: ""
+        description: Manages DNS zones within a PowerDNS authoritative server. This resource supports creating, updating, and deleting zones with various configuration options including different zone types (Native, Master, Slave) and SOA record customization.
+        name: powerdns_zone
+        title: powerdns_zone
+        examples:
+            - name: example
+              manifest: |-
+                {
+                  "kind": "Native",
+                  "name": "example.com.",
+                  "nameservers": [
+                    "ns1.example.com.",
+                    "ns2.example.com."
+                  ]
+                }
+            - name: example
+              manifest: |-
+                {
+                  "kind": "Native",
+                  "name": "example.com."
+                }
+              dependencies:
+                powerdns_record.example_ns: |-
+                    {
+                      "name": "${powerdns_zone.example.name}",
+                      "records": [
+                        "ns1.example.com.",
+                        "ns2.example.com."
+                      ],
+                      "ttl": 3600,
+                      "type": "NS",
+                      "zone": "${powerdns_zone.example.name}"
+                    }
+            - name: foobar
+              manifest: |-
+                {
+                  "kind": "Native",
+                  "name": "example.com."
+                }
+              dependencies:
+                powerdns_record.foobar_ns: |-
+                    {
+                      "name": "${powerdns_zone.foobar.name}",
+                      "records": [
+                        "ns1.example.com.",
+                        "ns2.example.com."
+                      ],
+                      "ttl": 3600,
+                      "type": "NS",
+                      "zone": "${powerdns_zone.foobar.name}"
+                    }
+            - name: fubar
+              manifest: |-
+                {
+                  "kind": "Slave",
+                  "masters": [
+                    "10.10.10.10",
+                    "20.20.20.21"
+                  ],
+                  "name": "slave.example.com."
+                }
+            - name: catalog
+              manifest: |-
+                {
+                  "kind": "Producer",
+                  "name": "catalog-a.example."
+                }
+            - name: catalog_member
+              manifest: |-
+                {
+                  "catalog": "catalog-a.example.",
+                  "kind": "Master",
+                  "name": "catalog-member.example.com."
+                }
+            - name: signed_transfers
+              manifest: |-
+                {
+                  "kind": "Master",
+                  "master_tsig_key_ids": [
+                    "${powerdns_tsigkey.transfer.id}"
+                  ],
+                  "name": "example.com."
+                }
+              references:
+                master_tsig_key_ids: powerdns_tsigkey.transfer.id
+              dependencies:
+                powerdns_tsigkey.transfer: |-
+                    {
+                      "algorithm": "hmac-sha256",
+                      "name": "transfer-key"
+                    }
+        argumentDocs:
+            account: '- (Optional) The account owning the zone. (Default to "admin")'
+            api_rectify: '- (Optional, Computed) Whether the zone is rectified automatically after changes made through the API.'
+            catalog: '- (Optional) Catalog zone FQDN, ending with a trailing dot, to assign this zone to. This can be used to create or update PowerDNS catalog zone membership.'
+            dnssec: '- (Optional, Computed) Whether DNSSEC is enabled for this zone. Can be toggled on an existing zone without recreating it.'
+            edited_serial: '- The SOA serial after applying the SOA edit rule.'
+            kind: '- (Required) The kind of the zone.'
+            last_check: '- Timestamp of the last freshness check. Only meaningful for Slave zones.'
+            master_tsig_key_ids: '- (Optional, Computed) Set of TSIG key IDs allowed to authenticate AXFR requests for this zone (TSIG-ALLOW-AXFR metadata). Accepts bare names or dotted IDs. Omission retains existing server values; set [] to clear them.'
+            masters: '- (Optional) List of IP addresses configured as a master for this zone. This argument must be provided when kind is set to Slave.'
+            name: '- (Required) The name of zone. Must be a fully qualified domain name (FQDN) ending with a trailing dot (e.g., "example.com.").'
+            notified_serial: '- The last serial this zone was notified for.'
+            serial: '- The current serial of the zone.'
+            slave_tsig_key_ids: '- (Optional, Computed) Set containing at most one TSIG key ID used to sign requests to the primary server (AXFR-MASTER-TSIG metadata). Accepts bare names or dotted IDs. Omission retains existing server values; set [] to clear them.'
+            soa_edit: '- (Optional, Computed) The SOA serial rewrite rule applied when the zone is served. See the supported values.'
+            soa_edit_api: '- (Optional) This should map to one of the supported API values or in case you wish to remove the setting, set this argument as "" (that will translate to the API value "").'
+        importStatements: []
+    powerdns_zone_cryptokey:
+        subCategory: ""
+        description: Manages DNSSEC keys for a zone on a PowerDNS authoritative server.
+        name: powerdns_zone_cryptokey
+        title: powerdns_zone_cryptokey
+        examples:
+            - name: example
+              manifest: |-
+                {
+                  "algorithm": "ecdsa256",
+                  "keytype": "csk",
+                  "zone": "${powerdns_zone.example.name}"
+                }
+              references:
+                zone: powerdns_zone.example.name
+              dependencies:
+                powerdns_zone.example: |-
+                    {
+                      "kind": "Native",
+                      "name": "example.com."
+                    }
+            - name: example_rsa
+              manifest: |-
+                {
+                  "algorithm": "rsasha256",
+                  "bits": 2048,
+                  "keytype": "ksk",
+                  "zone": "${powerdns_zone.example.name}"
+                }
+              references:
+                zone: powerdns_zone.example.name
+            - name: standby
+              manifest: |-
+                {
+                  "active": false,
+                  "algorithm": "ecdsa256",
+                  "keytype": "zsk",
+                  "published": false,
+                  "zone": "${powerdns_zone.example.name}"
+                }
+              references:
+                zone: powerdns_zone.example.name
+        argumentDocs:
+            active: '- (Optional) Whether the key is used for signing. Defaults to true.'
+            algorithm: '- (Optional) The signing algorithm, for example ecdsa256, ecdsa384, ed25519, rsasha256 or rsasha512. Changing this forces a new key.'
+            bits: '- (Optional) The key size in bits. Required for the RSA algorithms; the server derives it for the ECDSA and Ed curves. Changing this forces a new key.'
+            cds: '- The DS records for this key, filtered by the zone''s CDS publication settings.'
+            content: '- (Optional) An existing private key in ISC format to import. When omitted, PowerDNS generates the key material. Changing this forces a new key.'
+            dnskey: '- The DNSKEY record for this key.'
+            ds: '- The DS records for this key, to be published in the parent zone.'
+            id: '- The resource ID, in the form <zone>:<key_id>.'
+            key_id: '- The numeric ID PowerDNS assigned to this key.'
+            keytype: '- (Required) The role of the key: ksk, zsk or csk. Changing this forces a new key.'
+            published: '- (Optional) Whether the DNSKEY record is published in the zone. Defaults to true.'
+            zone: '- (Required) The zone this key belongs to. Changing this forces a new key.'
+        importStatements: []
+    powerdns_zone_metadata:
+        subCategory: ""
+        description: Manages per-zone metadata entries for a PowerDNS authoritative zone.
+        name: powerdns_zone_metadata
+        title: powerdns_zone_metadata
+        examples:
+            - name: also_notify
+              manifest: |-
+                {
+                  "kind": "ALSO-NOTIFY",
+                  "metadata": [
+                    "192.0.2.10",
+                    "192.0.2.11:5300"
+                  ],
+                  "zone": "${powerdns_zone.example.name}"
+                }
+              references:
+                zone: powerdns_zone.example.name
+              dependencies:
+                powerdns_zone.example: |-
+                    {
+                      "kind": "Master",
+                      "name": "example.com."
+                    }
+            - name: allow_axfr_from
+              manifest: |-
+                {
+                  "kind": "ALLOW-AXFR-FROM",
+                  "metadata": [
+                    "AUTO-NS",
+                    "2001:db8::/48"
+                  ],
+                  "zone": "${powerdns_zone.example.name}"
+                }
+              references:
+                zone: powerdns_zone.example.name
+              dependencies:
+                powerdns_zone.example: |-
+                    {
+                      "kind": "Master",
+                      "name": "example.com."
+                    }
+        argumentDocs:
+            kind: '- (Required, Forces new resource) Metadata kind name exactly as expected by PowerDNS (for example ALSO-NOTIFY).'
+            metadata: '- (Required) Set of values for the metadata kind.'
+            zone: '- (Required, Forces new resource) Zone name, as FQDN with trailing dot (for example "example.com.").'
+        importStatements: []
+    powerdns_zone_notify:
+        subCategory: ""
+        description: Sends a NOTIFY for a zone to its slaves.
+        name: powerdns_zone_notify
+        title: powerdns_zone_notify
+        examples:
+            - name: example
+              manifest: |-
+                {
+                  "zone": "${powerdns_zone.example.name}"
+                }
+              references:
+                zone: powerdns_zone.example.name
+            - name: example
+              manifest: |-
+                {
+                  "triggers": {
+                    "records": "${join(\",\", powerdns_record.www.records)}"
+                  },
+                  "zone": "${powerdns_zone.example.name}"
+                }
+              references:
+                zone: powerdns_zone.example.name
+        argumentDocs:
+            id: '- The zone name followed by :notify.'
+            triggers: '- (Optional) A map of arbitrary values. The NOTIFY is sent again whenever any of them change. Without this the operation runs only once.'
+            zone: '- (Required) The zone to notify for. Changing this runs the operation against the new zone.'
+        importStatements: []
+    powerdns_zone_rectify:
+        subCategory: ""
+        description: Rectifies a zone, rebuilding its DNSSEC ordering and auth records.
+        name: powerdns_zone_rectify
+        title: powerdns_zone_rectify
+        examples:
+            - name: example
+              manifest: |-
+                {
+                  "triggers": {
+                    "records": "${join(\",\", powerdns_record.www.records)}"
+                  },
+                  "zone": "${powerdns_zone.example.name}"
+                }
+              references:
+                zone: powerdns_zone.example.name
+              dependencies:
+                powerdns_record.www: |-
+                    {
+                      "name": "www.example.com.",
+                      "records": [
+                        "192.0.2.1"
+                      ],
+                      "ttl": 300,
+                      "type": "A",
+                      "zone": "${powerdns_zone.example.name}"
+                    }
+                powerdns_zone.example: |-
+                    {
+                      "kind": "Master",
+                      "name": "example.com."
+                    }
+        argumentDocs:
+            id: '- The zone name followed by :rectify.'
+            triggers: '- (Optional) A map of arbitrary values. The zone is rectified again whenever any of them change. Without this the operation runs only once.'
+            zone: '- (Required) The zone to rectify. Changing this runs the operation against the new zone.'
         importStatements: []

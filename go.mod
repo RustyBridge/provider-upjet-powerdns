@@ -1,4 +1,4 @@
-module github.com/crossplane/upjet-provider-template
+module github.com/RustyBridge/provider-upjet-powerdns
 
 go 1.26.7
 

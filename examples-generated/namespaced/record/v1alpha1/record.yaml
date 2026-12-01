@@ -1,0 +1,19 @@
+apiVersion: record.upjet-powerdns.m.crossplane.io/v1alpha1
+kind: Record
+metadata:
+  annotations:
+    meta.upbound.io/example-id: record/v1alpha1/record
+  labels:
+    testing.upbound.io/example-name: example_soa
+  name: example-soa
+  namespace: crossplane-system
+spec:
+  forProvider:
+    name: example.com.
+    records:
+    - ns1.example.com. hostmaster.example.com. 2020122101 10800 3600 360000 300
+    ttl: 3600
+    type: SOA
+    zoneSelector:
+      matchLabels:
+        testing.upbound.io/example-name: example
